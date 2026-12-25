@@ -78,6 +78,11 @@
     <entry name="unitsMode"               type="String"><default>kde</default></entry>
     <entry name="temperatureUnit"         type="String"><default>C</default></entry>
     <entry name="pressureUnit"            type="String"><default>hPa</default></entry>
+    <!-- pressureMode: "sea" (pressure reduced to sea level, as in weather reports) | "station" (pressure at the
+         location's own altitude, as a wall barometer reads). It is the page of the Pressure card (< > in the
+         collapsed card, dots in the expanded one) and the "Default air pressure level" in Appearance -> Misc:
+         one persisted value, so the last choice is kept across restarts. -->
+    <entry name="pressureMode"            type="String"><default>sea</default></entry>
     <entry name="windSpeedUnit"           type="String"><default>kmh</default></entry>
     <entry name="precipitationUnit"       type="String"><default>mm</default></entry>
     <entry name="altitudeUnit"            type="String"><default>m</default></entry>
@@ -207,6 +212,15 @@
          OpenStreetMap. Any other value is an id from providers/mapProviders.js
          and applies to both maps. -->
     <entry name="mapBackground"         type="String"><default>auto</default></entry>
+    <!-- LibreWXR 1.8.x compatibility mode (General > Weather Maps): show the Weather
+         Maps of widget version 1.8.x instead of the newer map. For a network that blocks
+         a host the newer map needs. -->
+    <entry name="librewxrCompat182"     type="Bool"><default>false</default></entry>
+    <!-- Used by the 1.8.x compatibility map only: layer shown (radar | satellite | both),
+         animated wind on the map, and whether its "Options" panel is expanded -->
+    <entry name="librewxrLayer"         type="String"><default>radar</default></entry>
+    <entry name="librewxrWind"          type="Bool"><default>false</default></entry>
+    <entry name="librewxrOptionsExpanded" type="Bool"><default>false</default></entry>
     <entry name="librewxrColorScheme"   type="Int"><default>10</default><min>0</min><max>12</max></entry>
     <entry name="librewxrArrows"        type="Bool"><default>false</default></entry>
     <!-- Wind level for the animated particles: "10m" (surface) or "700hPa" (aloft) -->
@@ -221,6 +235,14 @@
     <entry name="librewxrProjection"    type="String"><default>flat</default></entry>
     <!-- Day and night shaded on the radar map; switched from the day and night button on the map -->
     <entry name="librewxrDayNight"      type="Bool"><default>true</default></entry>
+    <!-- Webcams shown on the radar map; switched from the webcam button on the map -->
+    <entry name="librewxrWebcams"       type="Bool"><default>false</default></entry>
+    <!-- The user's own webcams on the radar map, added with a right click: JSON [{lon, lat, name, url}] -->
+    <entry name="librewxrUserWebcams"   type="String"><default></default></entry>
+    <!-- Webcam sources hidden on the radar map, by continent and number in the list file: "eu:3,na:0" (a number alone: on every continent); set in the Weather Maps settings -->
+    <entry name="librewxrWebcamSourcesOff" type="String"><default></default></entry>
+    <!-- The user's own webcam lists, in the format of the widget's list: JSON [{url, on}], url a local file or web address; set in the Weather Maps settings -->
+    <entry name="librewxrWebcamLists"   type="String"><default>[]</default></entry>
     <!-- Glow of the globe's atmosphere, percent of full strength; set in the Radar settings -->
     <entry name="librewxrGlow"          type="Int"><default>30</default><min>0</min><max>100</max></entry>
     <!-- Darkness of the deep night on the radar map, percent of black; set in the Radar settings -->
@@ -235,10 +257,23 @@
     <entry name="librewxrMapLines"      type="Bool"><default>true</default></entry>
     <!-- Their width, a factor on the one drawn by default (0.5 to 3) -->
     <entry name="librewxrMapLinesWidth" type="Double"><default>1</default><min>0.5</min><max>3</max></entry>
+    <!-- The names of the big cities over the color layers (MapLibre page) -->
+    <entry name="librewxrMapCities"     type="Bool"><default>true</default></entry>
+    <!-- The place search's button on the map (MapLibre page), switched in the map's settings -->
+    <entry name="librewxrMapSearch"     type="Bool"><default>true</default></entry>
+    <!-- The distance scale at the bottom of the map (MapLibre page), switched in the map's settings -->
+    <entry name="librewxrMapScale"      type="Bool"><default>true</default></entry>
     <!-- The Sun and the Moon drawn around the globe (MapLibre page), switched in the map's settings -->
     <entry name="librewxrGlobeSky"      type="Bool"><default>true</default></entry>
     <!-- Brightness of the lights of the towns on the night side (MapLibre page), percent; 0 for none -->
     <entry name="librewxrRimGlow"       type="Int"><default>60</default><min>0</min><max>100</max></entry>
+    <!-- The Moon around the globe (MapLibre page): its distance from the Earth's centre in
+         Earth radii (1.45 as drawn, 60.34 the real one) and its size as a multiple of the
+         real Moon's (0.3667 as drawn, 0.2 Earth radii across); used only while librewxrMoonCustom
+         is on, the Moon stays as drawn otherwise -->
+    <entry name="librewxrMoonCustom"    type="Bool"><default>false</default></entry>
+    <entry name="librewxrMoonDistance"  type="Double"><default>1.45</default><min>1.45</min><max>60.34</max></entry>
+    <entry name="librewxrMoonSize"      type="Double"><default>0.3667</default><min>0.3667</min><max>10</max></entry>
     <entry name="librewxrNightLights"   type="Int"><default>70</default><min>0</min><max>100</max></entry>
     <entry name="librewxrNightLightsDensity" type="Double"><default>3</default><min>1</min><max>6</max></entry>
     <!-- Temperature palette in use: empty for the vivid one, "builtin:muted",
@@ -413,6 +448,12 @@
     <entry name="headerShowPinButton"      type="Bool"><default>true</default></entry>
     <entry name="headerShowDetectButton"   type="Bool"><default>true</default></entry>
     <entry name="headerShowRefreshButton"  type="Bool"><default>true</default></entry>
+    <!-- Expand / collapse all button, shown on the Details tab (Advanced layout, cards mode) -->
+    <entry name="headerShowExpandAllButton" type="Bool"><default>true</default></entry>
+    <entry name="headerShowLayoutButton"   type="Bool"><default>true</default></entry>
+    <!-- Panel popup size kept per layout mode, "WIDTHxHEIGHT"; empty = not set yet. -->
+    <entry name="widgetPopupSizeSimple"    type="String"><default></default></entry>
+    <entry name="widgetPopupSizeAdvanced"  type="String"><default></default></entry>
     <entry name="headerShowDateTime" type="Bool"><default>false</default></entry>
     <entry name="headerDateFormat"   type="String"><default>locale-long</default></entry>
     <entry name="headerTimeFormat"   type="String"><default>locale</default></entry>

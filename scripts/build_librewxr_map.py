@@ -35,6 +35,7 @@ GLUE_WIND_TOKEN = "/*@__WIDGET_GLUE_WIND__*/"
 GLUE_CONTROLS_TOKEN = "/*@__WIDGET_GLUE_CONTROLS__*/"
 GLUE_GRIDS_TOKEN = "/*@__WIDGET_GLUE_GRIDS__*/"
 GLUE_MODELS_TOKEN = "/*@__WIDGET_GLUE_MODELS__*/"
+GLUE_NATIVE_TOKEN = "/*@__WIDGET_GLUE_NATIVE__*/"
 GLUE_WIND_OPEN_TOKEN = "/*@__WIDGET_GLUE_WIND_OPEN__*/"
 GLUE_WIND_TABLE_TOKEN = "/*@__WIDGET_GLUE_WIND_TABLE__*/"
 GLUE_TEMP_TOKEN = "/*@__WIDGET_GLUE_TEMP__*/"
@@ -54,6 +55,8 @@ GLUE_AIRQUALITY_TOKEN = "/*@__WIDGET_GLUE_AIRQUALITY__*/"
 GLUE_PRECIP_TOKEN = "/*@__WIDGET_GLUE_PRECIP__*/"
 GLUE_CLOUDS_TOKEN = "/*@__WIDGET_GLUE_CLOUDS__*/"
 GLUE_HUMIDITY_TOKEN = "/*@__WIDGET_GLUE_HUMIDITY__*/"
+GLUE_WEBCAMS_TOKEN = "/*@__WIDGET_GLUE_WEBCAMS__*/"
+GLUE_SEARCH_TOKEN = "/*@__WIDGET_GLUE_SEARCH__*/"
 
 # Vendored in this repository under scripts/librewxr-map-src/. shell.html is
 # the assembly base and carries no token of its own; the remaining fragments
@@ -78,6 +81,7 @@ PAGES = [
         ("glue-wind.js", GLUE_WIND_TOKEN),
         ("glue-grids.js", GLUE_GRIDS_TOKEN),
         ("glue-models.js", GLUE_MODELS_TOKEN),
+        ("glue-native.js", GLUE_NATIVE_TOKEN),
         ("glue-wind-open.js", GLUE_WIND_OPEN_TOKEN),
         ("glue-wind-table.js", GLUE_WIND_TABLE_TOKEN),
         ("glue-temp.js", GLUE_TEMP_TOKEN),
@@ -94,6 +98,8 @@ PAGES = [
         ("glue-precip.js", GLUE_PRECIP_TOKEN),
         ("glue-clouds.js", GLUE_CLOUDS_TOKEN),
         ("glue-humidity.js", GLUE_HUMIDITY_TOKEN),
+        ("glue-webcams.js", GLUE_WEBCAMS_TOKEN),
+        ("glue-search.js", GLUE_SEARCH_TOKEN),
     ]),
     ("librewxr-map-leaflet.html", "shell.html", LOCAL_SOURCES[1:]),
 ]

@@ -227,6 +227,55 @@ GridLayout {
     }
 
     // ═══════════════════════════════════════════════════════════════════
+    // SECTION: Air pressure - which pressure the widget shows
+    // ═══════════════════════════════════════════════════════════════════
+    SectionHeader {
+        title: i18n("Air pressure")
+        Layout.columnSpan: miscTab.columns
+        Layout.topMargin: Kirigami.Units.largeSpacing
+    }
+    Label {
+        text: i18n("Default air pressure level:")
+        wrapMode: Text.Wrap
+        Layout.maximumWidth: Kirigami.Units.gridUnit * 14
+        Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+        Layout.topMargin: miscTab.columns === 1 ? Kirigami.Units.smallSpacing * 2 : 0
+    }
+    ColumnLayout {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        spacing: Kirigami.Units.smallSpacing
+        ComboBox {
+            id: pressureModeCombo
+            Layout.preferredWidth: 350
+            textRole: "text"
+            model: [
+                {
+                    text: i18n("Sea level (as in weather reports)"),
+                    value: "sea"
+                },
+                {
+                    text: i18n("Station (at your altitude, like a wall barometer)"),
+                    value: "station"
+                }
+            ]
+            currentIndex: miscTab.configRoot.cfg_pressureMode === "station" ? 1 : 0
+            onActivated: function (index) {
+                miscTab.configRoot.cfg_pressureMode = model[index].value;
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            opacity: 0.65
+            font: Kirigami.Theme.smallFont
+            text: i18n("Also changed by the < > arrows and dots of the Pressure card in Details, and remembered. Station pressure uses the altitude set in the location settings when the weather provider does not send it.")
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
     // SECTION: Date and Time - applies everywhere (panel, tooltip, header,
     // Details, Forecast, Radar, History)
     // ═══════════════════════════════════════════════════════════════════
@@ -733,7 +782,7 @@ GridLayout {
         implicitHeight: 0
     }
     Label {
-        text: i18n("Turn on any combination to show them side by side instead of a single standard below.")
+        text: i18n("Pirate Weather returns one native index per request, so each enabled standard needs its own air-quality request. The live endpoint may also need a dev-endpoint fallback. Other providers can return multiple standards together.")
         wrapMode: Text.WordWrap
         opacity: 0.65
         font: Kirigami.Theme.smallFont
@@ -781,7 +830,7 @@ GridLayout {
         implicitHeight: 0
     }
     Label {
-        text: (miscTab.configRoot.cfg_aqiShowUs || miscTab.configRoot.cfg_aqiShowEu || miscTab.configRoot.cfg_aqiShowCa) ? i18n("Turn off all three switches above to pick a single standard here instead.") : i18n("Automatic uses US AQI worldwide, switching to European CAQI or Canadian AQHI based on your location's country.")
+        text: (miscTab.configRoot.cfg_aqiShowUs || miscTab.configRoot.cfg_aqiShowEu || miscTab.configRoot.cfg_aqiShowCa) ? i18n("Turn off all three switches above to pick a single standard here instead.") : i18n("Automatic uses Pirate Weather's location-specific scale where available; other providers use US AQI globally, European CAQI in Europe, or Canadian AQHI in Canada.")
         wrapMode: Text.WordWrap
         opacity: 0.65
         font: Kirigami.Theme.smallFont

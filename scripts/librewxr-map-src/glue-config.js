@@ -8,11 +8,11 @@ function paramNum(name, fallback) {
   return isNaN(v) ? fallback : v;
 }
 
-// Contract defaults: lat/lon (0), zoom (7 clamped 3..12), server, hour12,
+// Contract defaults: lat/lon (0), zoom (7 clamped 3..13), server, hour12,
 // locale, strings, bglist, bg, layer, color (rounded 0..12), arrows, theme.
 var LAT = paramNum('lat', 0);
 var LON = paramNum('lon', 0);
-var INIT_ZOOM = Math.max(3, Math.min(12, paramNum('zoom', 7)));
+var INIT_ZOOM = Math.max(3, Math.min(13, paramNum('zoom', 7)));
 var API_BASE = PARAMS.get('server') || 'https://api.librewxr.net';
 var HOUR12 = PARAMS.get('hour12') === '1';
 var SYS_LOCALE = PARAMS.get('locale') || undefined;
@@ -46,6 +46,7 @@ var FALLBACK_BG = {
     id: 'auto',
     styleUrl: 'https://tiles.openfreemap.org/styles/dark',
     vector: true,
+    dark: true,
     // Raster stand-in used until MapLibre has loaded, and if it never does.
     url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; <a href="https://openstreetmap.org">OpenStreetMap</a> contributors | Tiles by <a href="https://openfreemap.org/">OpenFreeMap</a> | <a href="https://librewxr.net/">LibreWXR</a>'
@@ -59,7 +60,8 @@ var FALLBACK_BG = {
 
 function resolveBg(id, theme) {
   if (id === 'auto') {
-    var themed = bgEntry(theme === 'dark' ? 'openfreemap-dark' : 'osm-standard');
+    var themed = bgEntry(theme === 'dark' ? 'osm-eclipse' : 'openfreemap-liberty-relief') ||
+      (theme === 'dark' ? null : bgEntry('osm-standard'));
     return themed || FALLBACK_BG[theme] || FALLBACK_BG.dark;
   }
   return bgEntry(id) || FALLBACK_BG[theme] || FALLBACK_BG.dark;
@@ -92,6 +94,10 @@ var LIGHTS_INIT = PARAMS.get('lights');
 // Points of the lights of the towns: those a cell of full light gets.
 var LIGHTS_DENSITY_INIT = PARAMS.get('lightsdensity');
 var RIM_INIT = PARAMS.get('rim');
+// The Moon around the globe: its distance in Earth radii, its size as a
+// multiple of the real Moon's; the adapter reads and bounds them.
+var MOON_DIST_INIT = PARAMS.get('moondist');
+var MOON_SIZE_INIT = PARAMS.get('moonsize');
 // What the map prepares while hidden: 'none', 'first' (the latest image) or
 // 'all' (the whole animation).
 var PREPARE_MODE = /^(first|all)$/.test(PARAMS.get('prepare')) ? PARAMS.get('prepare') : 'none';
@@ -144,6 +150,12 @@ var TEMP_ON = PARAMS.get('temp') === '1';
 var LINES_INIT = PARAMS.get('lines') !== '0';
 // Their width, a factor (0.5 to 3) on the one drawn by default.
 var LINES_WIDTH_INIT = PARAMS.get('lineswidth');
+// The names of the big cities over the color layers; on unless the widget says no.
+var CITIES_INIT = PARAMS.get('cities') !== '0';
+// The place search's button, on unless the widget says no; the distance
+// scale: 'metric', 'imperial' or 'off'.
+var SEARCH_INIT = PARAMS.get('search') !== '0';
+var SCALE_INIT = PARAMS.get('scale') || 'metric';
 // The Sun and the Moon around the globe, from the widget's settings.
 var SKY_INIT = PARAMS.get('sky') !== '0';
 var TEMP_PALETTE_PARAM = PARAMS.get('temppalette') || '';

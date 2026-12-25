@@ -67,7 +67,7 @@ Rectangle {
         }
     }
 
-    visible: opacity > 0
+    visible: opacity > 0 && !map.camViewer
     opacity: rows.count > 0 ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 200 } }
     width: column.implicitWidth + 20
@@ -75,7 +75,7 @@ Rectangle {
     Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
     radius: 8
     clip: true
-    color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, box.map.panelOpacity / 100)
+    color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, box.map.panelAlpha / 100)
     border.width: 1
     border.color: box.tint(0.10)
 

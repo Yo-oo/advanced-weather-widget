@@ -141,6 +141,7 @@ ColumnLayout {
                             spacing: Kirigami.Units.smallSpacing
                             // Drag handle
                             Kirigami.ListItemDragHandle {
+                                id: ttDragHandle
                                 listItem: ttRowDelegate
                                 listView: tooltipItemList
                                 enabled: model.itemEnabled
@@ -152,6 +153,9 @@ ColumnLayout {
                                         tooltipWorkingModel.move(oldIndex, clamped, 1);
                                 }
                                 onDropped: configRoot.applyTooltipItems()
+                                // Hide the "Reorder" label that recent Kirigami paints over the icon.
+                                Accessible.name: i18n("Reorder")
+                                Component.onCompleted: if (typeof ttDragHandle.text !== "undefined") ttDragHandle.text = ""
                             }
                             // Icon - reflects active tooltip icon theme
                             Item {
@@ -182,8 +186,7 @@ ColumnLayout {
                                         var th = configRoot.cfg_tooltipIconTheme;
                                         if (!th || th === "wi-font" || th === "kde" || th === "custom")
                                             return "";
-                                        var sz = configRoot.cfg_tooltipIconSize || 22;
-                                        var b = configRoot.iconsBase + th + "/" + sz + "/wi-";
+                                        var b = configRoot.iconsBase + th + "/wi-";
                                         var id = model.itemId;
                                         if (id === "temperature" || id === "feelslike")
                                             return b + "thermometer.svg";
@@ -267,8 +270,7 @@ ColumnLayout {
                                             }
                                             if (th === "kde" || th === "wi-font")
                                                 return "weather-sunrise";
-                                            var sz = configRoot.cfg_tooltipIconSize || 22;
-                                            return configRoot.iconsBase + th + "/" + sz + "/wi-sunrise.svg";
+                                            return configRoot.iconsBase + th + "/wi-sunrise.svg";
                                         }
                                         isMask: configRoot.cfg_tooltipIconTheme === "symbolic"
                                         color: Kirigami.Theme.textColor
@@ -301,8 +303,7 @@ ColumnLayout {
                                             }
                                             if (th === "kde" || th === "wi-font")
                                                 return "weather-sunset";
-                                            var sz = configRoot.cfg_tooltipIconSize || 22;
-                                            return configRoot.iconsBase + th + "/" + sz + "/wi-sunset.svg";
+                                            return configRoot.iconsBase + th + "/wi-sunset.svg";
                                         }
                                         isMask: configRoot.cfg_tooltipIconTheme === "symbolic"
                                         color: Kirigami.Theme.textColor
@@ -337,8 +338,7 @@ ColumnLayout {
                                             }
                                             if (th === "kde" || th === "wi-font")
                                                 return "weather-clear-night";
-                                            var sz = configRoot.cfg_tooltipIconSize || 22;
-                                            return configRoot.iconsBase + th + "/" + sz + "/wi-moonrise.svg";
+                                            return configRoot.iconsBase + th + "/wi-moonrise.svg";
                                         }
                                         isMask: configRoot.cfg_tooltipIconTheme === "symbolic"
                                         color: Kirigami.Theme.textColor
@@ -371,8 +371,7 @@ ColumnLayout {
                                             }
                                             if (th === "kde" || th === "wi-font")
                                                 return "weather-clear-night";
-                                            var sz = configRoot.cfg_tooltipIconSize || 22;
-                                            return configRoot.iconsBase + th + "/" + sz + "/wi-moonset.svg";
+                                            return configRoot.iconsBase + th + "/wi-moonset.svg";
                                         }
                                         isMask: configRoot.cfg_tooltipIconTheme === "symbolic"
                                         color: Kirigami.Theme.textColor

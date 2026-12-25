@@ -25,7 +25,7 @@
  *
  * Resolution priority:
  *   1. KDE system icon (always tried first - works with any Plasma icon theme)
- *   2. Bundled SVG fallback (from contents/icons/<theme>/<size>/wi-<name>.svg)
+ *   2. Bundled SVG fallback (from contents/icons/<theme>/wi-<name>.svg)
  *
  * .pragma library - no Qt globals, pure JS.
  */
@@ -66,7 +66,7 @@ var _kdeIcons = {
 };
 
 // ── Bundled SVG filenames (without "wi-" prefix and ".svg" suffix) ───────────
-// These map to files like: contents/icons/<theme>/<size>/wi-<stem>.svg
+// These map to files like: contents/icons/<theme>/wi-<stem>.svg
 var _svgStems = {
     temperature:  "thermometer",
     feelslike:    "thermometer",
@@ -140,7 +140,9 @@ var _wiGlyphs = {
  * Returns: { type: "kde"|"svg", source: string, kdeFallback: string, isMask: bool }
  *
  * @param {string} itemId     - Logical icon ID (e.g. "humidity", "wind", "sunrise")
- * @param {int}    iconSize   - Desired icon size in px (16, 22, 24, or 32)
+ * @param {int}    iconSize   - Unused, kept so existing callers keep working: the bundled
+ *                              artwork is vector (one SVG per icon, no size folders) and is
+ *                              rasterised by the Image/Kirigami.Icon at the size it is drawn
  * @param {string} iconsBaseDir - Resolved URL to the icons/ folder
  *                                 (e.g. Qt.resolvedUrl("../icons/") from the calling QML)
  * @param {string} svgTheme   - "kde" for KDE-first strategy, or SVG theme subfolder:
@@ -157,7 +159,7 @@ function resolve(itemId, iconSize, iconsBaseDir, svgTheme) {
 
     var svgSource = "";
     if (svgStem.length > 0 && iconsBaseDir) {
-        svgSource = iconsBaseDir + theme + "/" + iconSize + "/wi-" + svgStem + ".svg";
+        svgSource = iconsBaseDir + theme + "/wi-" + svgStem + ".svg";
     }
 
     if (isKde) {
@@ -198,7 +200,7 @@ function resolveCondition(weatherCode, isNight, iconSize, iconsBaseDir, svgTheme
 
     var svgSource = "";
     if (svgStem.length > 0 && iconsBaseDir) {
-        svgSource = iconsBaseDir + theme + "/" + iconSize + "/wi-" + svgStem + ".svg";
+        svgSource = iconsBaseDir + theme + "/wi-" + svgStem + ".svg";
     }
 
     if (isKde) {
@@ -230,7 +232,7 @@ function resolveMoonPhase(moonPhaseSvgStem, iconSize, iconsBaseDir, svgTheme) {
     var isMask = isKde ? false : (theme === "symbolic" || theme === "symbolic-light");
     var svgSource = "";
     if (moonPhaseSvgStem && iconsBaseDir) {
-        svgSource = iconsBaseDir + theme + "/" + iconSize + "/wi-" + moonPhaseSvgStem + ".svg";
+        svgSource = iconsBaseDir + theme + "/wi-" + moonPhaseSvgStem + ".svg";
     }
 
     if (isKde) {
@@ -279,7 +281,7 @@ function resolveWindDirection(windStem, iconSize, iconsBaseDir, svgTheme) {
     if (theme === "meteocons" && windStem && windStem.length > 0 && iconsBaseDir) {
         return {
             type: "svg",
-            source: iconsBaseDir + "meteocons/" + iconSize + "/wi-" + windStem + ".svg",
+            source: iconsBaseDir + "meteocons/wi-" + windStem + ".svg",
             svgFallback: "",
             isMask: false
         };
@@ -313,7 +315,7 @@ function svgStem(itemId) {
  * Builds a full SVG URL for a given stem.
  *
  * Returns "" (never a relative string) when the stem is missing or
- * iconsBaseDir is not a file reference.  A relative "symbolic/32/wi-x.svg" is
+ * iconsBaseDir is not a file reference.  A relative "symbolic/wi-x.svg" is
  * not a file to any consumer - Kirigami.Icon treats it as a theme icon name
  * and Qt then walks every theme directory for it (and for each dash-stripped
  * variant).  The base directory has to be resolved in QML
@@ -327,7 +329,7 @@ function svgUrl(stem, iconSize, iconsBaseDir, svgTheme) {
         return "";
     }
     var theme = _themeDir(svgTheme || "symbolic");
-    return base + theme + "/" + iconSize + "/wi-" + stem + ".svg";
+    return base + theme + "/wi-" + stem + ".svg";
 }
 
 // ── KDE theme names known to be missing ──────────────────────────────────────
@@ -394,6 +396,64 @@ function _conditionSvgStem(code, night) {
     // instead of rendering a wrong (and for NaN, alarmingly wrong -
     // thunderstorm) icon for data that simply isn't there.
     if (_isUnknownCode(code)) return "";
+    // Fold every WMO 4677 code (0-99) onto the ones that have art below.
+    code = W.wmoCanonicalCode(code);
+    var dn = night ? "night-" : "day-";
+    switch (code) {
+    case 1:  return dn + "mostly-clear";
+    case 2:  return dn + "partly-cloudy";
+    case 4:                          // Smoke
+    case 5:                          // Haze
+    case 10:                         // Mist
+    case 45: return "fog";
+    case 6:  return "smog";          // Widespread dust in suspension
+    case 7:                          // Blowing dust or sand
+    case 9:  return "sandstorm";     // Dust/sandstorm in sight
+    case 13: return night ? "night-alt-thunderstorm" : "day-thunderstorm"; // Lightning visible, no thunder
+    case 14: return dn + "showers-light"; // Precipitation in sight, not reaching the ground
+    case 18: return "strong-wind";   // Squalls
+    case 19: return "storm-warning"; // Funnel cloud / tornado
+    case 36: return "snow-light";    // Slight or moderate drifting snow
+    case 38: return "snow-moderate"; // Blowing snow, slight or moderate
+    case 39: return "snow-heavy";    // Blowing snow, heavy
+    case 68: return "freezing-rain-light";    // Rain and snow mixed, slight
+    case 69: return "freezing-rain-moderate"; // Rain and snow mixed, moderate or heavy
+    case 76: return "snowflake-cold"; // Diamond dust / ice crystals
+    case 78: return "snowflake-cold"; // Isolated star-like snow crystals
+    case 48: return "rime-fog";
+    case 51: return "drizzle-light";
+    case 53: return "drizzle-moderate";
+    case 55: return "drizzle-heavy";
+    case 56: return "freezing-drizzle-light";
+    case 57: return "freezing-drizzle-moderate";
+    case 61: return "rain-light";
+    case 63: return "rain-moderate";
+    case 65: return "rain-heavy";
+    case 66: return "freezing-rain-light";
+    case 67: return "freezing-rain-moderate";
+    case 71: return "snow-light";
+    case 73: return "snow-moderate";
+    case 75: return "snow-heavy";
+    case 77: return "snow-grains";
+    case 79: return "snow-grains";    // Ice pellets: no dedicated art, small frozen grains are the closest match
+    case 80: return dn + "showers-light";
+    case 81: return dn + "showers-moderate";
+    case 82: return dn + "showers-heavy";
+    case 85: return dn + "snow-showers-light";
+    case 83: return dn + "snow-showers-light";   // Rain and snow showers, slight
+    case 84: return dn + "snow-showers-heavy";   // Rain and snow showers, moderate or heavy
+    case 86: return dn + "snow-showers-heavy";
+    case 87:                         // Snow pellet showers
+    case 88:
+    case 89:                         // Hail showers (no thunder)
+    case 90: return "snow-grains";
+    case 95: return "storm";
+    case 96: return "storm-hail-light";
+    case 97: return "storm";         // Heavy thunderstorm, rain/snow, no hail
+    case 98: return "storm";         // Thunderstorm with duststorm
+    case 99: return "storm-hail-heavy";
+    }
+    // Codes outside the WMO table above: legacy ranges.
     if (code === 0)  return night ? "night-clear" : "day-sunny";
     if (code <= 2)   return night ? "night-alt-partly-cloudy" : "day-cloudy";
     if (code === 3)  return "cloudy";

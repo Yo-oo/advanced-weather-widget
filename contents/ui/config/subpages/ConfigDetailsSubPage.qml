@@ -165,6 +165,7 @@ ColumnLayout {
                             spacing: Kirigami.Units.smallSpacing
                             // ── Drag handle (only active for enabled items) ──────
                             Kirigami.ListItemDragHandle {
+                                id: detailsDragHandle
                                 listItem: detailsRowDelegate
                                 listView: detailsList
                                 enabled: model.itemEnabled
@@ -176,6 +177,9 @@ ColumnLayout {
                                         detailsSubPageRoot.workingModel.move(oldIndex, clamped, 1);
                                 }
                                 onDropped: detailsSubPageRoot._applyItems()
+                                // Hide the "Reorder" label that recent Kirigami paints over the icon.
+                                Accessible.name: i18n("Reorder")
+                                Component.onCompleted: if (typeof detailsDragHandle.text !== "undefined") detailsDragHandle.text = ""
                             }
                             // ── Item icon - mirrors the active widget icon theme ──
                             Item {
@@ -218,7 +222,7 @@ ColumnLayout {
                                         var th = configRoot.cfg_widgetIconTheme;
                                         if (!th || th === "wi-font" || th === "kde")
                                             return "";
-                                        var b = configRoot.iconsBase + th + "/16/wi-";
+                                        var b = configRoot.iconsBase + th + "/wi-";
                                         var id = model.itemId;
                                         if (id === "feelslike" || id === "dewpoint")
                                             return b + "thermometer.svg";

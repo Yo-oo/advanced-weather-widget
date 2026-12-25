@@ -44,7 +44,7 @@ Item {
 
     readonly property double lat: weatherRoot ? (Plasmoid.configuration.latitude || 0) : 0
     readonly property double lon: weatherRoot ? (Plasmoid.configuration.longitude || 0) : 0
-    readonly property int initialZoom: Math.min(12, Plasmoid.configuration.radarZoom || 7)
+    readonly property int initialZoom: Math.min(13, Plasmoid.configuration.radarZoom || 7)
     readonly property int colorScheme: Plasmoid.configuration.librewxrColorScheme !== undefined ? Plasmoid.configuration.librewxrColorScheme : 10
     readonly property bool arrowsOn: Plasmoid.configuration.librewxrArrows === true
     // Frame-rate budget of the wind from the settings: [base fps, ceiling fps].
@@ -74,6 +74,38 @@ Item {
     readonly property string projection: Plasmoid.configuration.librewxrProjection === "globe" ? "globe" : "flat"
     // Day and night on the map, switched from the button under the globe one.
     readonly property bool dayNight: Plasmoid.configuration.librewxrDayNight !== false
+    // Webcams on the map, switched from the button under the day and night one.
+    readonly property bool webcamsOn: Plasmoid.configuration.librewxrWebcams === true
+    readonly property string webcamSourcesOff: Plasmoid.configuration.librewxrWebcamSourcesOff || ""
+    // The user's own webcams (right click on the map, or the settings).
+    readonly property string userWebcams: Plasmoid.configuration.librewxrUserWebcams || "[]"
+    // The addresses of the user's webcam lists that are on, as JSON.
+    readonly property string webcamLists: {
+        var lists = [];
+        try {
+            lists = JSON.parse(Plasmoid.configuration.librewxrWebcamLists || "[]");
+        } catch (e) {
+            lists = [];
+        }
+        if (!Array.isArray(lists))
+            return "[]";
+        // A list with places turned off in it goes with them ({ url, off }).
+        return JSON.stringify(lists.filter(function (l) {
+            return l && l.on !== false && typeof l.url === "string";
+        }).map(function (l) {
+            return Array.isArray(l.off) && l.off.length ? {
+                url: l.url,
+                off: l.off
+            } : l.url;
+        }));
+    }
+    // A webcam's picture shown in large over the whole map: the time bar, the
+    // layer column and the badges step aside, the picture takes the tab.
+    property bool camViewer: false
+    // Its past pictures, told by the page ("[camhist] "): { has, loading,
+    // n, at, playing, range, time }; the time bar goes through them.
+    property var camHist: null
+    function camAct(what, value) { call("camHist", what, value === undefined ? null : value); }
     // Glow of the globe's atmosphere, in percent of full strength (Radar settings).
     readonly property int glow: Plasmoid.configuration.librewxrGlow
     // Darkness of the deep night, in percent of black (Radar settings).
@@ -115,6 +147,13 @@ Item {
     readonly property string tempPalette: ConfigUtils.formatTempPalette(ConfigUtils.tempPaletteStops(Plasmoid.configuration.librewxrTempPalette || "", Plasmoid.configuration.librewxrTempPalettes || "[]"))
     // Coasts and borders drawn over the color layers (the settings of the column).
     readonly property bool mapLinesOn: Plasmoid.configuration.librewxrMapLines !== false
+    // The names of the big cities over the color layers.
+    readonly property bool mapCitiesOn: Plasmoid.configuration.librewxrMapCities !== false
+    // The place search's button on the map.
+    readonly property bool mapSearchOn: Plasmoid.configuration.librewxrMapSearch !== false
+    // The distance scale at the bottom of the map, in miles where the wind is in mph.
+    readonly property bool mapScaleOn: Plasmoid.configuration.librewxrMapScale !== false
+    readonly property string mapScale: !mapScaleOn ? "off" : windUnit === "mph" ? "imperial" : "metric"
     // The stars, the Sun and the Moon around the globe (one setting of the column).
     readonly property bool globeSkyOn: Plasmoid.configuration.librewxrGlobeSky !== false
     // The box of the layers still loading (LoadBox), at the bottom left.
@@ -157,11 +196,11 @@ Item {
     }
 
     // ── Base map background ──────────────────────────────────────────────
-    // "auto" keeps the theme-driven pair this map uses (OSM in light,
-    // OpenFreeMap Dark in dark); any other id pins one background
-    // regardless of the theme. The page re-resolves "auto" itself on theme
+    // "auto" keeps the theme-driven pair this map uses (OpenFreeMap Liberty
+    // with relief in light, OSM Eclipse in dark); any other id pins one
+    // background regardless of the theme. The page re-resolves "auto" itself on theme
     // switches, so themeHint only seeds the initial load.
-    readonly property string mapBackground: Plasmoid.configuration.mapBackground || "auto"
+    readonly property string mapBackground: backgroundChoices.normalize(Plasmoid.configuration.mapBackground)
     /** Set while the in-map picker is what changed the background. */
     property bool _backgroundFromMap: false
 
@@ -175,6 +214,15 @@ Item {
     // active. The Dark map switch is locked while one is selected, since
     // toggling it would have no visible effect on the map.
     readonly property bool darkMapLocked: radarRoot.mapBackground !== "auto"
+    // Whether the base map's own names can go over the color layers: a
+    // vector one only (a raster one has them in the picture).
+    readonly property bool mapNamesLiftable: {
+        var l = backgroundChoices.list;
+        for (var i = 0; i < l.length; ++i)
+            if (l[i].id === radarRoot.mapBackground)
+                return !!l[i].vector;
+        return false;
+    }
 
     // A manual "Dark map" toggle only sticks until the Plasma theme itself
     // actually changes - at that point the override is cleared so the map
@@ -406,6 +454,44 @@ Item {
     function call(fn) {
         js(jsCall.apply(null, arguments));
     }
+    /** Reads a webcam page for the map, which may not read it itself (CORS),
+        and hands back its meta tags, where the page names its latest
+        picture. Only the webcam sites the map knows are read. */
+    function readWebcamPage(url) {
+        if (!/^https?:\/\/([^\/?#:]+\.)?(skaping\.com|panomax\.com|foto-webcam\.eu|bulgaria-hotels\.com)([\/?#:]|$)/i.test(url)) {
+            call("webcamPageMeta", url, "");
+            return;
+        }
+        var xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            var text = xhr.status === 200 ? String(xhr.responseText) : "";
+            var tags = text.match(/<meta\b[^>]*>/gi) || [];
+            // A skilive page (bulgaria-hotels.com) lists its pictures, newest first.
+            var pic = /"pics":\[\{"url":"(\\?\/webcam\\?\/[^"]+\.jpg)"/.exec(text);
+            if (pic)
+                tags.unshift('<meta property="og:image" content="' + pic[1].replace(/\\\//g, "/") + '">');
+            call("webcamPageMeta", url, tags.join("\n").slice(0, 20000));
+        };
+        xhr.open("GET", url);
+        xhr.send();
+    }
+    /** Asks the place search's server for the map, which may not itself (it
+        answers no page read from a file: CORS). Nothing else is asked. */
+    function searchPlaces(id, url) {
+        if (url.indexOf("https://photon.komoot.io/api?") !== 0) {
+            call("searchReply", id, 0, "");
+            return;
+        }
+        var xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState === XMLHttpRequest.DONE)
+                call("searchReply", id, xhr.status, String(xhr.responseText));
+        };
+        xhr.open("GET", url);
+        xhr.send();
+    }
     /** A setting kept as JSON text, fallback when it is empty or does not read. */
     function jsonOf(text, fallback) {
         try {
@@ -419,7 +505,16 @@ Item {
     property var animState: null      // window.animState(), the last one read
     property string _stateText: ""    // as the page wrote it: the same text read again changes nothing
     property bool started: false      // window.animStart() took
-    property bool startFailed: false  // the page cannot animate here (no WebGL)
+    property bool startFailed: false  // the page cannot animate here
+    // The page is the plain Leaflet build (librewxr-map-leaflet.html), where
+    // the WebGL page hands over when the browser has no WebGL (no GPU driver,
+    // software rendering off...). That build has the map and its own player
+    // only: none of the animation the layer column and the time bar drive
+    // (animStart() answers false there), so those stay away and the page's
+    // own buttons show.
+    readonly property bool classicPage: webView.url.toString().indexOf("librewxr-map-leaflet") !== -1
+    // The note on the plain map, closed by a click until the page is reloaded.
+    property bool classicNoteClosed: false
     property bool ctrlDown: false     // Ctrl held: readout under the pointer, cross cursor
     // The map's credits are open (the (i) button), and where they stand
     // over the map ([left, top, right, bottom], null if not known). When
@@ -439,7 +534,6 @@ Item {
     }
     property real creditsLiftShown: creditsLift
     Behavior on creditsLiftShown { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-    onCtrlDownChanged: if (ctrlDown && !mapHover.hovered) call("setReadout", false)
     // None while a page loads (its pictures are not known yet).
     readonly property int count: animState ? frameTimes.length : 0
     readonly property int readyCount: animState ? frameReady.filter(function (r) { return r; }).length : 0
@@ -511,6 +605,26 @@ Item {
     // saved once it is let go.
     property int panelOpacity: Plasmoid.configuration.weatherMapPanelOpacity
     property int panelBlur: Plasmoid.configuration.weatherMapPanelBlur
+    // Whether the base map is a dark one (its entry's `dark`, "auto" resolved
+    // by the theme).
+    readonly property bool mapIsDark: {
+        var l = backgroundChoices.list;
+        for (var i = 0; i < l.length; ++i)
+            if (l[i].id === radarRoot.mapBackground)
+                return !!l[i].dark;
+        return radarRoot.mapTheme === "dark";
+    }
+    // The layers that cover the map with their colors (bright, whatever the
+    // base map): the wind, the isobars, the radar and the satellite leave
+    // most of it seen.
+    readonly property var colorLayerIds: ["temperature", "precipitation", "clouds", "pressure", "humidity", "dewpoint", "airquality"]
+    readonly property bool colorLayerShown: colorLayerIds.some(function (id) { return layerOn(id); })
+    // The tint under the controls over the map: the user's; over a map of
+    // the other tone than the theme's (a light map under a dark theme, or
+    // the reverse) or under a color layer, where a thinner one turns to a
+    // middle tone the theme's text and icons are lost on, the slider runs
+    // from 60 to 100 % instead.
+    readonly property int panelAlpha: mapIsDark !== isDark || colorLayerShown ? Math.round(60 + 0.4 * panelOpacity) : panelOpacity
     // What the menus blur under them, as the page does under the column and the bar.
     readonly property Item menuStage: mapStage
     function setPanelOpacity(v, save) {
@@ -536,6 +650,12 @@ Item {
         Plasmoid.configuration.librewxrMapLines = on;
         call("setMapLines", on);
     }
+    function setMapCities(on) {
+        Plasmoid.configuration.librewxrMapCities = on;
+        call("setMapCities", on);
+    }
+    function setMapSearch(on) { Plasmoid.configuration.librewxrMapSearch = on; }
+    function setMapScale(on) { Plasmoid.configuration.librewxrMapScale = on; }
     // Their width, a factor on the one drawn by default (0.5 to 3).
     property real mapLinesWidth: Plasmoid.configuration.librewxrMapLinesWidth > 0 ? Plasmoid.configuration.librewxrMapLinesWidth : 1
     function setMapLinesWidth(v, save) {
@@ -558,6 +678,39 @@ Item {
         call("setRimGlow", v);
         if (save)
             Plasmoid.configuration.librewxrRimGlow = v;
+    }
+    // The Moon around the globe: its distance in Earth radii and its size
+    // as a multiple of the real Moon's (the same bounds as glue-earth.js),
+    // used while moonCustom is on. Off, the page draws it as it always was
+    // and the user's two values are kept for next time.
+    readonly property real moonDrawnDistance: 1.45
+    readonly property real moonRealDistance: 60.34
+    readonly property real moonDrawnSize: 0.3667
+    readonly property real moonMaxSize: 10
+    // The size drawn: close in, the Moon is kept off the globe (moonDiameter).
+    readonly property real moonShownSize: Math.min(moonSize, 1.8 * (moonDistance - 1) / 0.5454)
+    property bool moonCustom: Plasmoid.configuration.librewxrMoonCustom
+    function setMoonCustom(on) {
+        moonCustom = on;
+        call("setMoonOrbit", on ? moonDistance : moonDrawnDistance);
+        call("setMoonSize", on ? moonSize : moonDrawnSize);
+        Plasmoid.configuration.librewxrMoonCustom = on;
+    }
+    property real moonDistance: Plasmoid.configuration.librewxrMoonDistance
+    function setMoonDistance(v, save) {
+        moonDistance = v;
+        if (moonCustom)
+            call("setMoonOrbit", v);
+        if (save)
+            Plasmoid.configuration.librewxrMoonDistance = v;
+    }
+    property real moonSize: Plasmoid.configuration.librewxrMoonSize
+    function setMoonSize(v, save) {
+        moonSize = v;
+        if (moonCustom)
+            call("setMoonSize", v);
+        if (save)
+            Plasmoid.configuration.librewxrMoonSize = v;
     }
     property int nightLights: Plasmoid.configuration.librewxrNightLights
     function setNightLights(v, save) {
@@ -1184,7 +1337,7 @@ Item {
             code.push(jsCall("animSetOpacity", id, opacities[id]));
         for (var l in legendsHidden)
             code.push(jsCall("animSetLegend", l, false));
-        code.push(jsCall("animSetRightInset", panelInset(panelFolded)), jsCall("animSetBottomInset", bottomInset), jsCall("animSetPanelBlur", panelBlur), jsCall("animSetLegendTop", legendTop), jsCall("animSetDateBox", dateRect[0], dateRect[1], dateRect[2], dateRect[3], dateRect[4]), jsCall("animSetLoadBox", loadRect[0], loadRect[1], loadRect[2], loadRect[3], loadRect[4], loadRect[5]), jsCall("animSetEdges", edgeX, edgeTop, overlayScale));
+        code.push(jsCall("animSetRightInset", panelInset(panelFolded)), jsCall("animSetBottomInset", bottomInset), jsCall("animSetPanelBlur", panelBlur), jsCall("animSetLegendTop", legendTop), jsCall("animSetDateBox", dateRect[0], dateRect[1], dateRect[2], dateRect[3], dateRect[4]), jsCall("animSetLoadBox", loadRect[0], loadRect[1], loadRect[2], loadRect[3], loadRect[4], loadRect[5]), jsCall("animSetEdges", edgeX, edgeTop, overlayScale), jsCall("setReadoutOver", mapHover.overMap));
         if (Plasmoid.configuration.weatherMapLightning === true)
             code.push(jsCall("animSetRadarOption", "lightning", true));
         code.push(jsCall("animSetRadar", !!layersSaved.radar), jsCall("animSetSatellite", !!layersSaved.satellite && layerEnabled("satellite")));
@@ -1206,6 +1359,23 @@ Item {
             "connFailed": i18n("Connection failed"),
             "globe": i18n("Globe"),
             "dayNight": i18n("Day and night"),
+            "search": i18nc("@info:tooltip map button and its field", "Search a place"),
+            "searchNone": i18nc("@info the place search found nothing", "No place found"),
+            "searchFailed": i18nc("@info the place search could not be reached", "Search unavailable"),
+            "searchClear": i18nc("@info:tooltip the pin left on a found place", "Remove the pin"),
+            "webcams": i18nc("@info:tooltip map button", "Webcams"),
+            "webcamAddHint": i18nc("@info:tooltip map button, after Webcams", "right click on the map to add one"),
+            "webcam": i18nc("@title a webcam without a name", "Webcam"),
+            "webcamOffline": i18nc("@info the webcam's picture did not load", "No picture right now"),
+            "webcamSource": i18nc("@action:button opens the webcam's address in the browser", "Open the source"),
+            "webcamRemove": i18nc("@action:button removes the user's webcam", "Remove"),
+            "webcamAdd": i18nc("@title form on the map", "Add a webcam here"),
+            "webcamName": i18nc("@info:placeholder", "Name"),
+            "webcamUrl": i18nc("@info:placeholder", "Picture, stream or page address"),
+            "webcamAddBtn": i18nc("@action:button adds the webcam", "Add"),
+            "webcamBadUrl": i18nc("@info", "The address must start with http:// or https://"),
+            "webcamEnlarge": i18nc("@info:tooltip on a webcam's picture", "Enlarge"),
+            "cancel": i18n("Cancel"),
             "isobars": i18n("Isobars"),
             "zoomIn": i18n("Zoom in"),
             "zoomOut": i18n("Zoom out"),
@@ -1226,6 +1396,17 @@ Item {
             "precip_freezing_drizzle": i18n("Freezing drizzle"),
             "precip_ice_pellets": i18n("Ice pellets"),
             "precipDry": i18nc("@label no precipitation at that place", "Dry"),
+            "radarPrecipLight": i18nc("@label radar echo at the map pointer, under 2.5 mm/h, rain and snow not told apart", "Light precipitation"),
+            "radarPrecipModerate": i18nc("@label radar echo at the map pointer, 2.5 to 10 mm/h, rain and snow not told apart", "Moderate precipitation"),
+            "radarPrecipHeavy": i18nc("@label radar echo at the map pointer, 10 to 50 mm/h, rain and snow not told apart", "Heavy precipitation"),
+            "radarPrecipViolent": i18nc("@label radar echo at the map pointer, over 50 mm/h, rain and snow not told apart", "Violent precipitation"),
+            "radarRainLight": i18nc("@label radar echo at the map pointer, under 2.5 mm/h", "Light rain"),
+            "radarRainModerate": i18nc("@label radar echo at the map pointer, 2.5 to 10 mm/h", "Moderate rain"),
+            "radarRainHeavy": i18nc("@label radar echo at the map pointer, 10 to 50 mm/h", "Heavy rain"),
+            "radarRainViolent": i18nc("@label radar echo at the map pointer, over 50 mm/h", "Violent rain"),
+            "radarSnowLight": i18nc("@label radar echo at the map pointer, under 1 mm/h of water", "Light snow"),
+            "radarSnowModerate": i18nc("@label radar echo at the map pointer, 1 to 4 mm/h of water", "Moderate snow"),
+            "radarSnowHeavy": i18nc("@label radar echo at the map pointer, over 4 mm/h of water", "Heavy snow"),
             "cloudReadout": i18nc("@label cloud cover at the map pointer", "Clouds: %1"),
             "cloud_total": i18nc("@label total cloud cover", "Total"),
             "cloud_high": i18nc("@item cloud level", "High"),
@@ -1240,13 +1421,13 @@ Item {
         var params = [
             ["lat", lat], ["lon", lon], ["zoom", initialZoom], ["layer", "radar"], ["color", colorScheme], ["arrows", arrowsOn ? 1 : 0],
             ["wind", 0], ["windlevel", windLevel], ["windfps", windRate[0]], ["windmaxfps", windRate[1]], ["windwidth", windLineWidth],
-            ["proj", projection], ["night", dayNight ? 1 : 0], ["glow", glow], ["nightdepth", nightDepth], ["prepare", prepareMode],
+            ["proj", projection], ["night", dayNight ? 1 : 0], ["webcams", webcamsOn ? 1 : 0], ["mycams", userWebcams], ["camsoff", webcamSourcesOff], ["camlists", webcamLists], ["glow", glow], ["nightdepth", nightDepth], ["prepare", prepareMode],
             ["windpalette", windPalette], ["winddensity", windDensity], ["temp", 0], ["temppalette", tempPalette],
-            ["tempopacity", tempOpacity], ["tempstep", tempStep], ["tempunit", tempUnit], ["lines", mapLinesOn ? 1 : 0], ["lineswidth", mapLinesWidth], ["sky", globeSkyOn ? 1 : 0], ["lights", nightLights], ["lightsdensity", nightLightsDensity], ["rim", rimGlow],
+            ["tempopacity", tempOpacity], ["tempstep", tempStep], ["tempunit", tempUnit], ["lines", mapLinesOn ? 1 : 0], ["lineswidth", mapLinesWidth], ["cities", mapCitiesOn ? 1 : 0], ["search", mapSearchOn ? 1 : 0], ["scale", mapScale], ["sky", globeSkyOn ? 1 : 0], ["lights", nightLights], ["lightsdensity", nightLightsDensity], ["rim", rimGlow], ["moondist", moonCustom ? moonDistance : moonDrawnDistance], ["moonsize", moonCustom ? moonSize : moonDrawnSize],
             ["windunit", windUnit], ["cells", activeCells], ["alerts", alertsOn ? 1 : 0], ["smooth", smoothOn ? 1 : 0],
             ["snow", snowOn ? 1 : 0], ["format", tileFormat], ["tilesize", tileSizeChoice], ["theme", mapTheme], ["server", serverUrl],
             ["hour12", is24h ? 0 : 1], ["dtfmt", weatherRoot ? weatherRoot.dateTimeSpec : ""], ["locale", Qt.locale().name.replace("_", "-")],
-            ["strings", JSON.stringify(strings)], ["bg", mapBackground], ["bglist", backgroundChoices.toJson()],
+            ["strings", JSON.stringify(strings)], ["bg", radarRoot._bgOverride !== "" ? radarRoot._bgOverride : mapBackground], ["bglist", backgroundChoices.toJson()],
             ["font", Kirigami.Theme.defaultFont.family || ""]
         ];
         return Qt.resolvedUrl("librewxr-map.html") + "?" + params.map(function (kv) { return kv[0] + "=" + encodeURIComponent(kv[1]); }).join("&");
@@ -1315,13 +1496,26 @@ Item {
 
     // The map comes a little after the page: ask until the animation takes,
     // for 15 s at most (a page without WebGL cannot animate); the page says
-    // "wait" while its map loads its style, which does not count.
+    // "wait" while its map loads its style, which does not count against the
+    // 15 s - but it does not wait for ever either: the page answers "wait"
+    // until MapLibre's first 'load', and a base-map host that never answers
+    // (blocked, filtered, slow DNS, rejecting a file:// page) kept the map
+    // blank for good, with no message, since nothing reloads a page kept
+    // loaded. Only the time the map is on screen counts (a hidden page may
+    // get no frames at all), see _styleStalled().
     Timer {
         id: startTimer
         property int tries: 0
+        // Consecutive "wait" answers given while the map was shown.
+        property int waits: 0
         interval: 500
         repeat: true
         onTriggered: {
+            // The plain build has no animation to start.
+            if (radarRoot.classicPage) {
+                stop();
+                return;
+            }
             if (++tries > 30) {
                 stop();
                 radarRoot.startFailed = true;
@@ -1330,9 +1524,18 @@ Item {
             }
             var layers = {};
             radarRoot.animLayerIds.forEach(function (id) { layers[id] = !!radarRoot.layersSaved[id] && radarRoot.layerEnabled(id); });
+            var gen = radarRoot._pageGen;
             webView.runJavaScript(radarRoot._layerChoices() + "window.animStart ? window.animStart(" + radarRoot.pastH + ", " + radarRoot.futureH + ", " + JSON.stringify(layers) + ") : false", function (ok) {
-                if (ok === "wait")
+                // An answer from a page that has been replaced since.
+                if (gen !== radarRoot._pageGen)
+                    return;
+                if (ok === "wait") {
                     startTimer.tries = 0;
+                    if (radarRoot.shown && ++startTimer.waits >= radarRoot._styleWaitLimit)
+                        radarRoot._styleStalled();
+                } else {
+                    startTimer.waits = 0;
+                }
                 if (ok !== true || radarRoot.started)
                     return;
                 radarRoot.started = true;
@@ -1340,6 +1543,51 @@ Item {
                 radarRoot._afterStart();
             });
         }
+    }
+
+    // ── Style watchdog ───────────────────────────────────────────────────
+    // "Wait" answers (500 ms apart, map on screen) before the base map is
+    // given up: 30 = 15 s, far more than a style needs on a working network.
+    readonly property int _styleWaitLimit: 30
+    // Counts the pages loaded, to tell a late answer of an old one.
+    property int _pageGen: 0
+    // A background that replaces the chosen one for this page only, after
+    // the chosen one stalled. Never written to the settings.
+    property string _bgOverride: ""
+    // Even the fallback did not load: the map says so, with a Retry.
+    property bool styleStalled: false
+
+    /** A background on another host than the one that stalled: OpenFreeMap
+        for the OSM ones (and the "auto" dark map), OSM for OpenFreeMap. */
+    function _fallbackBackground() {
+        var cur = radarRoot._bgOverride !== "" ? radarRoot._bgOverride : radarRoot.mapBackground;
+        var dark = radarRoot.mapTheme === "dark";
+        if (cur === "auto")
+            cur = dark ? "osm-eclipse" : "openfreemap-liberty-relief";
+        if (cur.indexOf("openfreemap") === 0)
+            return dark ? "osm-eclipse" : "osm-standard";
+        return dark ? "openfreemap-dark" : "openfreemap-positron";
+    }
+
+    function _styleStalled() {
+        startTimer.waits = 0;
+        if (radarRoot._bgOverride === "") {
+            var fb = radarRoot._fallbackBackground();
+            Dbg.warn("Weather Map", "the base map did not load in " + (radarRoot._styleWaitLimit * startTimer.interval / 1000) + " s (background=" + radarRoot.mapBackground + "); trying " + fb + " for this page");
+            radarRoot._bgOverride = fb;
+            radarRoot._loadPage("base map stalled");
+            return;
+        }
+        startTimer.stop();
+        radarRoot.styleStalled = true;
+        Dbg.warn("Weather Map", "the fallback base map (" + radarRoot._bgOverride + ") did not load either; giving up until Retry");
+    }
+
+    /** The Retry of the message: the chosen background again. */
+    function retryMap() {
+        radarRoot._bgOverride = "";
+        radarRoot.styleStalled = false;
+        radarRoot._loadPage("retry after a stalled base map");
     }
 
     // What the page shows, ten times a second while it can be seen. A text
@@ -1385,7 +1633,9 @@ Item {
     // (or Ctrl and an arrow) go to the previous or next picture from the
     // forecast file. Only while the map can be seen: the shortcuts belong
     // to the whole popup.
-    readonly property bool keysOn: started && shown
+    readonly property bool keysOn: started && shown && !camViewer
+    // The same keys go through a webcam's past pictures while it is shown in large.
+    readonly property bool camKeysOn: started && shown && camViewer
     // The same keys from the page (window.animKeyFor): "play", "step:1",
     // "file:-1", "layer:wind", "loop", "now", "speed:1", "zoom:-1".
     function pageKey(k) {
@@ -1505,10 +1755,23 @@ Item {
             });
         }
     }
+    // The keyboard to the map's own keys (Ctrl, the shortcuts), unless the
+    // page or a text field has it.
+    function takeKeys() {
+        var af = radarRoot.Window.activeFocusItem;
+        if (webView.activeFocus || keyCatcher.activeFocus)
+            return;
+        if (af && af.cursorPosition !== undefined)
+            return;
+        keyCatcher.forceActiveFocus();
+    }
+
     // ── Full screen ──────────────────────────────────────────────────────
     // The whole tab (map, column, time bar, help, keys) moves into a window
     // of its own, on the widget's screen, and back: the page stays loaded.
     property bool fullScreen: false
+    // The page's place search has the keyboard: Esc closes it first.
+    property bool searchTyping: false
     function setFullScreen(on) {
         if (on === fullScreen)
             return;
@@ -1542,7 +1805,13 @@ Item {
     anchors.fill: parent
 
     Shortcut { sequence: "F11"; enabled: radarRoot.started && radarRoot.visible; onActivated: radarRoot.setFullScreen(!radarRoot.fullScreen) }
-    Shortcut { sequence: "Escape"; enabled: radarRoot.fullScreen && !helpPanel.opened; onActivated: radarRoot.setFullScreen(false) }
+    Shortcut { sequence: "Escape"; enabled: radarRoot.fullScreen && !helpPanel.opened && !radarRoot.camViewer && !radarRoot.searchTyping; onActivated: radarRoot.setFullScreen(false) }
+    Shortcut { sequence: "Escape"; enabled: radarRoot.camKeysOn && !helpPanel.opened; onActivated: radarRoot.camAct("close") }
+    Shortcut { sequence: "Space"; enabled: radarRoot.camKeysOn; onActivated: radarRoot.camAct("play") }
+    Shortcut { sequence: "Left"; enabled: radarRoot.camKeysOn; onActivated: radarRoot.camAct("step", -1) }
+    Shortcut { sequence: "Right"; enabled: radarRoot.camKeysOn; onActivated: radarRoot.camAct("step", 1) }
+    Shortcut { sequence: "Home"; enabled: radarRoot.camKeysOn; onActivated: radarRoot.camAct("end", -1) }
+    Shortcut { sequence: "End"; enabled: radarRoot.camKeysOn; onActivated: radarRoot.camAct("end", 1) }
     Shortcut { sequence: "Space"; enabled: radarRoot.keysOn; onActivated: radarRoot.toggle() }
     Shortcut { sequence: "Left"; enabled: radarRoot.keysOn; onActivated: radarRoot.call("animStepButton", -1) }
     Shortcut { sequence: "Right"; enabled: radarRoot.keysOn; onActivated: radarRoot.call("animStepButton", 1) }
@@ -1579,9 +1848,13 @@ Item {
         Keys.onPressed: function (event) {
             if (event.key === Qt.Key_Control && !event.isAutoRepeat) {
                 radarRoot.ctrlDown = true;
-                if (mapHover.hovered)
-                    radarRoot.call("setReadout", true);
+                radarRoot.call("setReadout", true);
             }
+        }
+        // The keyboard gone with Ctrl held: its release will not come here.
+        onActiveFocusChanged: if (!activeFocus && radarRoot.ctrlDown) {
+            radarRoot.ctrlDown = false;
+            radarRoot.call("setReadout", false);
         }
         Keys.onReleased: function (event) {
             if (event.key === Qt.Key_Control && !event.isAutoRepeat) {
@@ -1600,6 +1873,27 @@ Item {
             Item {
                 id: mapArea
                 anchors.fill: parent
+
+                // Whether the pointer is over the map left uncovered by the
+                // column and the time bar, told to the page on every change,
+                // Ctrl or not, so it is right the moment Ctrl goes down. On
+                // the page's own parent: an ancestor keeps the hover while
+                // its children take it, where an item laid over the page took
+                // it from the page. The column and the bar lie over this item,
+                // so the pointer leaves it for them; the margins cover their
+                // see-through parts, where it still gets the moves.
+                HoverHandler {
+                    id: mapHover
+                    readonly property bool overMap: hovered
+                        && point.position.x < mapArea.width - layerPanel.width
+                        && point.position.y < mapArea.height - timeBar.height
+                    onOverMapChanged: radarRoot.call("setReadoutOver", overMap)
+                    // The keyboard to the map as the pointer comes over it,
+                    // when it is elsewhere (the desktop, another widget): Ctrl
+                    // reached nothing otherwise until the pointer moved. Not
+                    // from the page or a text field.
+                    onHoveredChanged: if (hovered) radarRoot.takeKeys()
+                }
 
                 WebEngineView {
                     id: webView
@@ -1641,12 +1935,35 @@ Item {
                             radarRoot.pageKey(message.slice(7));
                         } else if (message.indexOf("[ui] ") === 0) {
                             radarRoot.testUi(message.slice(5));
+                        } else if (message.indexOf("[search] typing:") === 0) {
+                            radarRoot.searchTyping = message.slice(16) === "1";
+                        } else if (message.indexOf("[search] get:") === 0) {
+                            var get = message.slice(13), sp = get.indexOf(" ");
+                            radarRoot.searchPlaces(Number(get.slice(0, sp)), get.slice(sp + 1));
                         } else if (message.indexOf("[readout] ctrl:") === 0) {
                             radarRoot.ctrlDown = message.slice(15) === "1";
+                        } else if (message.indexOf("[camhist] ") === 0) {
+                            try {
+                                radarRoot.camHist = JSON.parse(message.slice(10));
+                            } catch (e) {
+                                radarRoot.camHist = null;
+                            }
+                        } else if (message.indexOf("[webcam-page] ") === 0) {
+                            radarRoot.readWebcamPage(message.slice(14));
+                        } else if (message.indexOf("[webcams] ") === 0) {
+                            // The user's webcams, after one was added or removed on the map.
+                            Plasmoid.configuration.librewxrUserWebcams = message.slice(10);
                         } else if (message.indexOf("[credits] ") === 0) {
                             var cr = message.slice(10).split(" ").map(Number);
                             radarRoot.creditsRect = cr.length === 5 ? cr.slice(1) : null;
                             radarRoot.creditsOpen = cr[0] === 1;
+                        } else if (level === WebEngineView.ErrorMessageLevel) {
+                            // The page's own errors (a module that did not load,
+                            // a style that failed...) were silent here: always
+                            // printed, they say why a map stays blank.
+                            Dbg.warn("Weather Map page error", message, "(line", lineNumber + ")", Dbg.shortUrl(sourceID));
+                        } else {
+                            Dbg.log("Weather Map page console", message, "(line", lineNumber + ")");
                         }
                     }
 
@@ -1655,8 +1972,12 @@ Item {
                         if (loadRequest.status === WebEngineView.LoadStartedStatus) {
                             // A new page: the animation starts again on it.
                             startTimer.stop();
+                            startTimer.waits = 0;
+                            radarRoot._pageGen++;
+                            radarRoot.styleStalled = false;
                             radarRoot.started = false;
                             radarRoot.startFailed = false;
+                            radarRoot.classicNoteClosed = false;
                             radarRoot.animState = null;
                             radarRoot._stateText = "";
                             radarRoot.layersOn = {};
@@ -1676,7 +1997,8 @@ Item {
                             // lost; re-assert it here. No-op when they already match.
                             radarRoot.call("setTheme", radarRoot.mapTheme);
                             startTimer.tries = 0;
-                            startTimer.restart();
+                            if (!radarRoot.classicPage)
+                                startTimer.restart();
                         }
                     }
 
@@ -1730,6 +2052,16 @@ Item {
                             var night = title.substring(6) === "1";
                             if (night !== (Plasmoid.configuration.librewxrDayNight !== false))
                                 Plasmoid.configuration.librewxrDayNight = night;
+                        } else if (title.indexOf("camview:") === 0) {
+                            // The large webcam picture opened or closed on the page.
+                            radarRoot.camViewer = title.substring(8) === "1";
+                            if (!radarRoot.camViewer)
+                                radarRoot.camHist = null;
+                        } else if (title.indexOf("cams:") === 0) {
+                            // Switched with the webcam button: the page already shows it.
+                            var cams = title.substring(5) === "1";
+                            if (cams !== radarRoot.webcamsOn)
+                                Plasmoid.configuration.librewxrWebcams = cams;
                         } else if (title.indexOf("bg:") === 0) {
                             // Picked from the in-map picker: the page already swapped
                             // its tiles, so persist the choice without reloading.
@@ -1788,11 +2120,29 @@ Item {
                         function onWindUnitChanged() {
                             radarRoot.call("setWindUnit", radarRoot.windUnit, radarRoot.windUnitLabel);
                         }
+                        function onMapSearchOnChanged() {
+                            radarRoot.call("setMapSearch", radarRoot.mapSearchOn);
+                        }
+                        function onMapScaleChanged() {
+                            radarRoot.call("setMapScale", radarRoot.mapScale);
+                        }
                         function onProjectionChanged() {
                             radarRoot.call("setProjection", radarRoot.projection);
                         }
                         function onDayNightChanged() {
                             radarRoot.call("setDayNight", radarRoot.dayNight);
+                        }
+                        function onWebcamsOnChanged() {
+                            radarRoot.call("setWebcams", radarRoot.webcamsOn);
+                        }
+                        function onWebcamSourcesOffChanged() {
+                            radarRoot.call("setWebcamSourcesOff", radarRoot.webcamSourcesOff);
+                        }
+                        function onUserWebcamsChanged() {
+                            radarRoot.call("setUserWebcams", radarRoot.userWebcams);
+                        }
+                        function onWebcamListsChanged() {
+                            radarRoot.call("setWebcamLists", radarRoot.webcamLists);
                         }
                         function onGlowChanged() {
                             radarRoot.call("setGlow", radarRoot.glow);
@@ -1801,6 +2151,8 @@ Item {
                             radarRoot.call("setNightDepth", radarRoot.nightDepth);
                         }
                         function onMapBackgroundChanged() {
+                            // A background chosen by the user ends the fallback.
+                            radarRoot._bgOverride = "";
                             if (radarRoot._backgroundFromMap) {
                                 // The map itself made the change; swapping tiles again
                                 // would throw away the current pan and zoom.
@@ -1817,10 +2169,64 @@ Item {
                 Kirigami.PlaceholderMessage {
                     anchors.centerIn: parent
                     width: parent.width - Kirigami.Units.gridUnit * 4
-                    visible: radarRoot.startFailed
+                    visible: radarRoot.startFailed && !radarRoot.classicPage
                     icon.name: "dialog-warning"
                     text: i18n("The weather maps cannot play here")
-                    explanation: i18n("The map page needs WebGL, which this graphics setup does not offer.")
+                    explanation: i18n("The map page did not start its animation. Reload the map, or check the graphics setup.")
+                }
+
+                // No WebGL: the plain radar map shows, with its own player.
+                // A small note, over nothing the page draws (top centre).
+                Rectangle {
+                    id: classicNote
+                    visible: radarRoot.classicPage && !radarRoot.classicNoteClosed
+                    anchors.top: parent.top
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.topMargin: Kirigami.Units.smallSpacing
+                    width: Math.min(parent.width - Kirigami.Units.gridUnit * 8, noteRow.implicitWidth + Kirigami.Units.largeSpacing * 2)
+                    height: noteRow.implicitHeight + Kirigami.Units.smallSpacing * 2
+                    radius: height / 2
+                    color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 0.85)
+                    border.width: 1
+                    border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.2)
+                    RowLayout {
+                        id: noteRow
+                        anchors.centerIn: parent
+                        width: parent.width - Kirigami.Units.largeSpacing * 2
+                        spacing: Kirigami.Units.smallSpacing
+                        Kirigami.Icon {
+                            source: "dialog-information"
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        }
+                        PlasmaComponents.Label {
+                            Layout.fillWidth: true
+                            text: i18n("Basic radar map: WebGL is not available")
+                            elide: Text.ElideRight
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                        }
+                    }
+                    HoverHandler { id: noteHover }
+                    TapHandler { onTapped: radarRoot.classicNoteClosed = true }
+                    PlasmaComponents.ToolTip {
+                        visible: noteHover.hovered
+                        text: i18n("This graphics setup does not offer WebGL (a GPU driver may be missing), so the plain radar is shown. The layers, the forecast animation and the time bar need WebGL. Click to hide this note.")
+                    }
+                }
+
+                // The base map never loaded, not even the fallback one.
+                Kirigami.PlaceholderMessage {
+                    anchors.centerIn: parent
+                    width: parent.width - Kirigami.Units.gridUnit * 4
+                    visible: radarRoot.styleStalled && !radarRoot.startFailed
+                    icon.name: "network-disconnect"
+                    text: i18n("The map did not load")
+                    explanation: i18n("The map servers did not answer. Check the connection, then try again.")
+                    helpfulAction: Kirigami.Action {
+                        icon.name: "view-refresh"
+                        text: i18n("Retry")
+                        onTriggered: radarRoot.retryMap()
+                    }
                 }
 
                 // Pictures loaded out of those of the range, and the pictures
@@ -1839,7 +2245,7 @@ Item {
                     height: countLabel.implicitHeight + 4
                     radius: height / 2
                     color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 0.7)
-                    visible: radarRoot.count > 0
+                    visible: radarRoot.count > 0 && !radarRoot.classicPage && !radarRoot.camViewer
                     PlasmaComponents.Label {
                         id: countLabel
                         anchors.centerIn: parent
@@ -1869,7 +2275,7 @@ Item {
                     height: modelsLabel.implicitHeight + 4
                     radius: height / 2
                     color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 0.7)
-                    visible: !!(radarRoot.animState && radarRoot.animState.models && radarRoot.animState.models.length)
+                    visible: !radarRoot.classicPage && !!(radarRoot.animState && radarRoot.animState.models && radarRoot.animState.models.length) && !radarRoot.camViewer
                     PlasmaComponents.Label {
                         id: modelsLabel
                         anchors.centerIn: parent
@@ -1890,6 +2296,8 @@ Item {
                 LoadBox {
                     id: loadBox
                     map: radarRoot
+                    // (LoadBox's own: visible while it fades, not over a webcam's picture)
+                    visible: opacity > 0 && !radarRoot.camViewer && !radarRoot.classicPage
                     progress: {
                         var p = radarRoot.loadProgress, o = {};
                         if (!radarRoot.loadBoxOn)
@@ -1908,20 +2316,15 @@ Item {
                     transformOrigin: Item.BottomLeft
                 }
 
-                // The cross while Ctrl is held, set by Qt at once. Only over
-                // the map left uncovered: over the open column, no readout.
-                // Only there while Ctrl is held: over the map, it kept every
-                // hover from the page, whose cursor then stayed the map's
-                // open hand over its buttons.
+                // The cross while Ctrl is held, set by Qt at once, and where
+                // the pointer is. Only there while Ctrl is held: an item with
+                // a hover handler over the page takes the hover from it (no
+                // moves, the map's open hand kept over its buttons).
                 Item {
                     visible: radarRoot.ctrlDown
                     anchors.fill: parent
                     anchors.rightMargin: layerPanel.width
                     anchors.bottomMargin: timeBar.height
-                    HoverHandler {
-                        id: mapHover
-                        onHoveredChanged: if (radarRoot.ctrlDown) radarRoot.call("setReadout", hovered)
-                    }
                     HoverHandler {
                         enabled: radarRoot.ctrlDown
                         cursorShape: Qt.CrossCursor
@@ -1934,6 +2337,8 @@ Item {
                 DateBox {
                     id: dateBox
                     map: radarRoot
+                    // (DateBox's own: a time to show, not over a webcam's picture)
+                    visible: radarRoot.shownTime !== null && !radarRoot.camViewer && !radarRoot.classicPage
                     anchors.left: parent.left
                     anchors.bottom: parent.bottom
                     anchors.leftMargin: radarRoot.dateLeft
@@ -1951,12 +2356,14 @@ Item {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: timeBar.top
+                visible: !radarRoot.camViewer && !radarRoot.classicPage
                 z: 1
             }
 
             TimeBar {
                 id: timeBar
                 map: radarRoot
+                visible: !radarRoot.classicPage
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom

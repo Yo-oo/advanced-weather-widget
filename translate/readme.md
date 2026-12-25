@@ -5,27 +5,25 @@
 
 |  Locale  |  Lines  | % Done|
 |----------|---------|-------|
-| Template |    1550 |       |
-| bg       | 1550/1550 |  100% |
-| cs_CZ    | 798/1550 |   51% |
-| de       | 1550/1550 |  100% |
-| es       | 1005/1550 |   64% |
-| fr       | 1550/1550 |  100% |
-| hu_HU    | 1550/1550 |  100% |
-| it_IT    | 1550/1550 |  100% |
-| ja_JP    | 1550/1550 |  100% |
-| ko_KR    | 871/1550 |   56% |
-| nl       | 1550/1550 |  100% |
-| pl_PL    | 1005/1550 |   64% |
-| pt_BR    | 284/1550 |   18% |
-| ru       | 1550/1550 |  100% |
-| sv_SE    | 1550/1550 |  100% |
-| tr_TR    | 1005/1550 |   64% |
-| uk       | 1550/1550 |  100% |
-| zh_CN    | 1550/1550 |  100% |
-| zh_TW    | 1005/1550 |   64% |
-
-
+| Template |    1749 |       |
+| bg       | 1566/1749 |   89% |
+| cs_CZ    | 798/1749 |   45% |
+| de       | 1566/1749 |   89% |
+| es       | 1561/1749 |   89% |
+| fr       | 1696/1749 |   96% |
+| hu_HU    | 1595/1749 |   91% |
+| it_IT    | 1595/1749 |   91% |
+| ja_JP    | 1546/1749 |   88% |
+| ko_KR    | 1552/1749 |   88% |
+| nl       | 1566/1749 |   89% |
+| pl_PL    | 1566/1749 |   89% |
+| pt_BR    | 415/1749 |   23% |
+| ru       | 1566/1749 |   89% |
+| sv_SE    | 1566/1749 |   89% |
+| tr_TR    | 1546/1749 |   88% |
+| uk       | 1548/1749 |   88% |
+| zh_CN    | 1566/1749 |   89% |
+| zh_TW    | 1566/1749 |   89% |
 
 Translations are welcome! If you would like to help translate the widget into your language, please follow the instructions below.
 
@@ -70,7 +68,7 @@ msgstr "Configurar ícone…"
 Thank you to everyone who contributed translations to this project ❤️
 
 - **German** - [HolySoap](https://github.com/HolySoap) and [TomfromBerlin](https://github.com/TomfromBerlin)
-- **Brazilian Portuguese** - [PauloAlbqrq](https://github.com/PauloAlbqrq)
+- **Brazilian Portuguese** - [PauloAlbqrq](https://github.com/PauloAlbqrq) and [glha](https://github.com/glha) 
 - **Bulgarian** - Petar Nedyalkov (Author)
 - **Dutch** - Heimen Stoffels (<vistausss@fastmail.com>)
 - **Russian** - [Dmaliog](https://github.com/dmaliog), [PhvntxmX](https://github.com/PhvntxmX), and  **[Katze-942](https://github.com/Katze-942)**
@@ -85,5 +83,5 @@ Thank you to everyone who contributed translations to this project ❤️
 - **Polish** - [l3monik](https://github.com/l3monik)
 - **Ukrainian** - [NaviMen (Oleksandr)](https://github.com/NaviMen)
 - **Japanese** - [presire](https://github.com/presire)
-- **Korean** - [vitneum](https://github.com/vitneum)
+- **Korean** - [vitneum](https://github.com/vitneum) and [morzi2021-droid](https://github.com/morzi2021-droid) 
 - **Swedish** - [tonikarppi](https://github.com/tonikarppi)
